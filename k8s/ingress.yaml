@@ -1,0 +1,25 @@
+# Aplikace je dostupná na https://mujprojekt.kube.sspu-opava.cz
+#
+# ingressClassName je záměrně vynechaná — Klastr má nastavenou výchozí třídu
+# ingress controlleru. Když by jich bylo víc, doplnit řádek `ingressClassName: <název>`.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: backend
+  labels:
+    app: backend
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 16m
+spec:
+  rules:
+    - host: mujprojekt.kube.sspu-opava.cz
+      http:
+        paths:
+          # Jedna cesta pokryje API (/api/v1/…) i vestavěný frontend (/)
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  name: http

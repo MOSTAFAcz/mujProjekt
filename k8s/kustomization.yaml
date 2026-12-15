@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Všechno jde do namespace `mujprojekt` (Rancher projekt `mujprojekt`).
+namespace: mujprojekt
+
+resources:
+  - postgres.yaml
+  - backend.yaml
+  - ingress.yaml
+
+# Secret `mujprojekt-env` záměrně chybí — vytvoří se z lokálního .env
+# (kubectl create secret ... --from-env-file=.env), aby se tajemství
+# nikdy nedostaly do repozitáře.

@@ -1,0 +1,105 @@
+# Backend FastAPI + vestavěný React frontend (jeden image, jedna doména).
+#
+# Proměnné prostředí se nenechávají v manifestu — Secret `mujprojekt-env` se
+# vytváří z lokálního .env (viz k8s/README.md), aby se tajemství nikdy
+# nedostala do Gitu.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      # Než se spustí server, proběhnou migrace a nově se založí superuživatel.
+      # Alembic při nedostupné databázi rychle selže, proto smyčka s backoffem.
+      initContainers:
+        - name: migrate
+          image: ghcr.io/mostafacz/mujprojekt:latest
+          imagePullPolicy: Always
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -e
+              for i in $(seq 1 30); do
+                if alembic upgrade head; then
+                  echo "Migrace proběhly."; break
+                fi
+                if [ "$i" = "30" ]; then
+                  echo "Databáze není ani po 30 pokusech dostupná."; exit 1
+                fi
+                echo "Databáze ještě není připravená, zkouším znovu ($i/30)..."; sleep 5
+              done
+              python app/initial_data.py
+          envFrom:
+            - secretRef:
+                name: mujprojekt-env
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      containers:
+        - name: backend
+          image: ghcr.io/mostafacz/mujprojekt:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: mujprojekt-env
+          # Appka je připravená ve chvíli, kdy odpoví health-check ruta.
+          readinessProbe:
+            httpGet:
+              path: /api/v1/utils/health-check/
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/v1/utils/health-check/
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
